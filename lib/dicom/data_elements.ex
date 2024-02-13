@@ -1,4 +1,8 @@
 defmodule Dicom.DataElements do
+  defmodule Element do
+    defstruct group: nil, element: nil, vr: nil, value: nil
+  end
+
   def encode(elements) when is_map(elements) do
     encode(Map.to_list(elements))
   end
@@ -36,53 +40,46 @@ defmodule Dicom.DataElements do
     <<group::16-little, element::16-little, nb_bytes::32-little, data::binary>>
   end
 
-  # command group is always implicit little or something
-  # def decode(<<0::16, rest::binary>>) do
-  #   dbg(rest, limit: :infinity)
-  #   decode(rest, [])
-  # end
-
-  def decode(data) do
-    dbg(data, limit: :infinity)
-    decode(data, [])
+  def elements_to_map(elements) when is_list(elements) do
+    Enum.map(elements, fn %{group: group, element: element, value: value} = e ->
+      {{group, element}, value}
+    end)
+    |> Enum.into(%{})
   end
 
-  def decode(<<>>, acc) do
+  # command group is always implicit little or something
+  def decode(encoding, data) when is_tuple(encoding) and is_binary(data) do
+    decode(encoding, data, [])
+  end
+
+  def decode(_, <<>>, acc) do
     acc
   end
 
-  def decode(<<group::little-16, element::little-16, rest::binary>>, acc) do
-    dbg({:decode, group, element})
-    decode(group, element, rest, acc)
+  def decode({:implicit, :little}, <<group::little-16, element::little-16, rest::binary>>, acc) do
+    vr = Dicom.DataElementsDb.get(group, element)
+    decode({:implicit, :little}, group, element, vr, rest, acc)
   end
 
-  # implicit dcoding, lol
-  def decode(0, 0, rest, acc) do
-    <<length::little-unsigned-32, value::little-unsigned-32, rest::binary>> = rest
-    element = %{group: 0, element: 0, vr: "UL", value: value, length: length}
-    decode(rest, [element | acc])
+  def decode({a, :little}, group, element, "UL", <<_::32, value::little-unsigned-32, rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "UL", value: value}
+    decode({a, :little}, rest, [element | acc])
   end
 
-  def decode(0, 2, rest, acc) do
-    <<length::little-unsigned-32, value::binary-size(length), rest::binary>> = rest
+  def decode({a, :little}, group, element, "UI", <<length::little-unsigned-32, value::binary-size(length), rest::binary>>, acc) do
     value = Dicom.Utils.trim(value)
-    element = %{group: 0, element: 0, vr: "UI", value: value, length: length}
-    dbg(element)
-    dbg(rest, limit: :infinity)
-    decode(rest, [element | acc])
+    element = %Element{group: group, element: element, vr: "UI", value: value}
+    decode({a, :little}, rest, [element | acc])
   end
 
-  def decode(
-        group,
-        element,
-        <<length::little-unsigned-32, rest::binary>>,
-        acc
-      ) do
-    dbg({group, element, length})
-    <<value::binary-size(length), rest::binary>> = rest
-    element = %{group: group, element: element, vr: "??", value: value}
-    dbg(element)
+  def decode({a, :little}, group, element, "US", <<_::little-unsigned-32, value::little-unsigned-16, rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "US", value: value}
+    decode({a, :little}, rest, [element | acc])
+  end
+end
 
-    decode(rest, [element | acc])
+defimpl Inspect, for: Dicom.DataElements.Element do
+  def inspect(struct, _opts) do
+    "(#{Integer.to_string(struct.group, 16)},#{Integer.to_string(struct.element, 16)}) [#{struct.vr}] #{inspect(struct.value)}"
   end
 end

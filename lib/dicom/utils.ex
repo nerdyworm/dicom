@@ -3,13 +3,13 @@ defmodule Dicom.Utils do
     size = byte_size(data)
 
     case at <= size do
-      false ->
-        :error
-
       true ->
         l = :binary.part(data, 0, at)
         r = :binary.part(data, at, size - at)
         {:ok, l, r}
+
+      false ->
+        :error
     end
   end
 

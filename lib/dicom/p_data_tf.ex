@@ -2,12 +2,12 @@ defmodule Dicom.PDataTf do
   def decode(<<0x04, _, length::32, data::binary>>) do
     case Dicom.Utils.split(data, length) do
       {:ok, pvd_items_data, rest} ->
-        decode_items(pvd_items_data, [])
+        {:ok, decode_items(pvd_items_data, []), rest}
     end
   end
 
   def decode_items(<<>>, acc) do
-    {:ok, Enum.reverse(acc)}
+    Enum.reverse(acc)
   end
 
   def decode_items(data, acc) do
