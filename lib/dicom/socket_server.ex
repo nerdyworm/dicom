@@ -63,36 +63,6 @@ defmodule Dicom.SocketServer do
     %State{state | called_ae: called_ae, calling_ae: calling_ae, context_map: context_map}
   end
 
-  def handle_pdu({:ok, 4, pdu}, %{verify: true} = state) do
-    case Dicom.PDataTf.decode(pdu) do
-      {:ok, [{pr_cid, true, true, raw}], _rest} ->
-        new_blob = <<state.blob::binary, raw::binary>>
-        data = Dicom.DataElements.decode({:implicit, :little}, new_blob)
-
-        %{
-          {0x0, 0x0002} => request_uid,
-          {0x0, 0x0110} => request_id
-        } = Dicom.DataElements.elements_to_map(data)
-
-        response = Dicom.CEchoScp.encode({:implicit, :little}, request_uid, request_id)
-
-        item = %{
-          pr_cid: pr_cid,
-          is_last: true,
-          is_command: true,
-          pdv_data: response
-        }
-
-        response = Dicom.PDataTf.encode(item)
-
-        :gen_tcp.send(state.socket, response)
-        %State{state | blob: <<>>}
-
-      {:ok, [{_, false, false, raw}], _rest} ->
-        %State{state | blob: <<state.blob::binary, raw::binary>>}
-    end
-  end
-
   def handle_pdu({:ok, 4, pdu}, %{context_map: context_map} = state) do
     {:ok, [{pr_cid, last?, command?, raw}], _} = Dicom.PDataTf.decode(pdu)
 
@@ -116,8 +86,31 @@ defmodule Dicom.SocketServer do
     state
   end
 
-  def handle_pdv_item(_, pr_cid, true, true, raw, state) do
-    dbg(pr_cid)
+  def handle_pdv_item({:verification, ts}, pr_cid, true, true, raw, state) do
+    new_blob = <<state.blob::binary, raw::binary>>
+    data = Dicom.DataElements.decode({:implicit, :little}, new_blob)
+
+    %{
+      {0x0, 0x0002} => request_uid,
+      {0x0, 0x0110} => request_id
+    } = Dicom.DataElements.elements_to_map(data)
+
+    response = Dicom.CEchoScp.encode(ts, request_uid, request_id)
+
+    item = %{
+      pr_cid: pr_cid,
+      is_last: true,
+      is_command: true,
+      pdv_data: response
+    }
+
+    response = Dicom.PDataTf.encode(item)
+
+    :gen_tcp.send(state.socket, response)
+    %State{state | blob: <<>>}
+  end
+
+  def handle_pdv_item({a, b}, pr_cid, true, true, raw, state) do
     new_blob = <<state.blob::binary, raw::binary>>
     data = Dicom.DataElements.decode({:implicit, :little}, new_blob)
 
