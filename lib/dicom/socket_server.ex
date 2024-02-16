@@ -2,7 +2,7 @@ defmodule Dicom.SocketServer do
   use GenServer
 
   defmodule State do
-    defstruct socket: nil, buffer: <<>>, blob: <<>>, request_uid: nil, request_id: nil, affected_uid: nil, verify: false
+    defstruct socket: nil, buffer: <<>>, blob: <<>>, request_uid: nil, request_id: nil, affected_uid: nil, verify: false, context_map: %{}, calling_ae: nil, called_ae: nil
   end
 
   def start_link(socket) do
@@ -41,24 +41,26 @@ defmodule Dicom.SocketServer do
   end
 
   def handle_pdu({:ok, 1, pdu}, state) do
-    {:ok, called_ae, calling_at, r, contexts, _rest} = decode(nil, pdu)
+    max_length = 65536
 
-    supported_contexts = [{1, "1.2.840.10008.1.2.1"}]
+    {:ok, called_ae, calling_ae, r, contexts, _max_length, class, version_name} =
+      decode_associate_request(nil, pdu)
+
+    {:ok, supported_contexts, context_map} = Dicom.Conformance.supported(contexts)
 
     response =
       Dicom.AssociateAc.encode(
         called_ae,
-        calling_at,
+        calling_ae,
         r,
         supported_contexts,
-        64384,
-        "1.2.276.0.7230010.3.0.3.6.4",
-        "dicom-ex"
+        max_length,
+        class,
+        version_name
       )
 
     :gen_tcp.send(state.socket, response)
-    # TODO fix this verify stuff
-    %State{state | verify: contexts == [{1, "1.2.840.10008.1.1", ["1.2.840.10008.1.2"]}]}
+    %State{state | called_ae: called_ae, calling_ae: calling_ae, context_map: context_map}
   end
 
   def handle_pdu({:ok, 4, pdu}, %{verify: true} = state) do
@@ -91,49 +93,19 @@ defmodule Dicom.SocketServer do
     end
   end
 
-  def handle_pdu({:ok, 4, pdu}, state) do
-    case Dicom.PDataTf.decode(pdu) do
-      {:ok, [{pr_cid, true, true, raw}], _rest} ->
-        dbg(pr_cid)
-        new_blob = <<state.blob::binary, raw::binary>>
-        data = Dicom.DataElements.decode({:implicit, :little}, new_blob)
+  def handle_pdu({:ok, 4, pdu}, %{context_map: context_map} = state) do
+    {:ok, [{pr_cid, last?, command?, raw}], _} = Dicom.PDataTf.decode(pdu)
 
-        %{
-          {0x0, 0x02} => request_uid,
-          {0x0, 0x0110} => request_id,
-          {0x0, 0x1000} => affected_uid
-        } = Dicom.DataElements.elements_to_map(data)
+    tag =
+      case context_map do
+        %{^pr_cid => value} ->
+          value
 
-        %State{state | blob: <<>>, request_uid: request_uid, request_id: request_id, affected_uid: affected_uid}
+        _ ->
+          :missing
+      end
 
-      {:ok, [{_, false, false, raw}], _rest} ->
-        IO.puts(" false false")
-        %State{state | blob: <<state.blob::binary, raw::binary>>}
-
-      {:ok, [{pr_cid, true, false, raw}], _rest} ->
-        ## file is compelted, we should do cloud things here
-        ## file is compelted, we should do cloud things here
-        File.write!("/tmp/out", <<state.blob::binary, raw::binary>>)
-
-        response =
-          encode_c_store_scp(
-            {:implicit, :little},
-            state.request_uid,
-            state.request_id,
-            state.affected_uid
-          )
-
-        item = %{
-          pr_cid: pr_cid,
-          is_last: true,
-          is_command: true,
-          pdv_data: response
-        }
-
-        response = Dicom.PDataTf.encode(item)
-        :gen_tcp.send(state.socket, response)
-        %State{state | blob: <<>>}
-    end
+    handle_pdv_item(tag, pr_cid, last?, command?, raw, state)
   end
 
   def handle_pdu({:ok, 5, pdu}, state) do
@@ -142,6 +114,52 @@ defmodule Dicom.SocketServer do
     response = Dicom.ReleaseResponse.encode(r)
     :gen_tcp.send(state.socket, response)
     state
+  end
+
+  def handle_pdv_item(_, pr_cid, true, true, raw, state) do
+    dbg(pr_cid)
+    new_blob = <<state.blob::binary, raw::binary>>
+    data = Dicom.DataElements.decode({:implicit, :little}, new_blob)
+
+    %{
+      {0x0, 0x02} => request_uid,
+      {0x0, 0x0110} => request_id,
+      {0x0, 0x1000} => affected_uid
+    } = Dicom.DataElements.elements_to_map(data)
+
+    %State{state | blob: <<>>, request_uid: request_uid, request_id: request_id, affected_uid: affected_uid}
+  end
+
+  def handle_pdv_item(_, _, false, false, raw, state) do
+    %State{state | blob: <<state.blob::binary, raw::binary>>}
+  end
+
+  def handle_pdv_item(_, pr_cid, true, false, raw, state) do
+    entire_dicom_file_in_memory = <<state.blob::binary, raw::binary>>
+    File.write!("/tmp/#{state.affected_uid}", entire_dicom_file_in_memory)
+
+    # dbg(state)
+    # :timer.sleep(5000)
+
+    response =
+      encode_c_store_scp(
+        {:implicit, :little},
+        state.request_uid,
+        state.request_id,
+        state.affected_uid
+      )
+
+    item = %{
+      pr_cid: pr_cid,
+      is_last: true,
+      is_command: true,
+      pdv_data: response
+    }
+
+    response = Dicom.PDataTf.encode(item)
+    IO.puts("recv file")
+    :gen_tcp.send(state.socket, response)
+    %State{state | blob: <<>>}
   end
 
   def decode_pdu(<<pdu_type, _, pdu_size::32, _::binary>> = message) do
@@ -158,7 +176,7 @@ defmodule Dicom.SocketServer do
     :error
   end
 
-  def decode(flow, <<0x01, _::size(8), _length::size(32), data::binary>>) do
+  def decode_associate_request(flow, <<0x01, _::size(8), _length::size(32), data::binary>>) do
     decode_called_and_calling(flow, data)
   end
 
@@ -166,8 +184,9 @@ defmodule Dicom.SocketServer do
         _flow,
         <<_::16, _::16, called_ae::128-bitstring, calling_ae::128-bitstring, r::256-bitstring, data::binary>>
       ) do
-    {:ok, contexts, rest} = Dicom.VariableItemsRequest.decode(data)
-    {:ok, called_ae, calling_ae, r, contexts, rest}
+    {:ok, contexts, max_length, class, version_name} = Dicom.VariableItemsRequest.decode(data)
+
+    {:ok, called_ae, calling_ae, r, contexts, max_length, class, version_name}
   end
 
   def encode_c_store_scp({:implicit, :little}, uid, rqid, stored_uid) do

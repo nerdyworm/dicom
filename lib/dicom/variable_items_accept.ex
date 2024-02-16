@@ -18,9 +18,7 @@ defmodule Dicom.VariableItemsAccept do
   end
 
   def encode_presention_context({pr_cid, transfer_syntax}) do
-    encoded_transfer_syntax =
-      <<0x40, 0, byte_size(transfer_syntax)::16, transfer_syntax::binary>>
-
+    encoded_transfer_syntax = <<0x40, 0, byte_size(transfer_syntax)::16, transfer_syntax::binary>>
     payload = <<pr_cid, 0, 0, 0, encoded_transfer_syntax::binary>>
     <<0x21, 0, byte_size(payload)::16, payload::binary>>
   end

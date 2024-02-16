@@ -1,4 +1,12 @@
 defmodule Dicom.TransferSyntax do
+  @implicit_little_endian "1.2.840.10008.1.2"
+  @explicit_little_endian "1.2.840.10008.1.2.1"
+  @explicit_big_endian "1.2.840.10008.1.2.2"
+
+  def implicit_little_endian, do: @implicit_little_endian
+  def explicit_little_endian, do: @explicit_little_endian
+  def explicit_big_endian, do: @explicit_big_endian
+
   def decode_list(data) do
     decode_list(decode(data), [], <<>>)
   end
