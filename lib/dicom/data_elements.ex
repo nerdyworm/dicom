@@ -53,7 +53,12 @@ defmodule Dicom.DataElements do
   end
 
   def decode(_, <<>>, acc) do
-    acc
+    Enum.reverse(acc)
+  end
+
+  def decode({:explicit, :little}, <<group::little-16, element::little-16, vr::binary-size(2), rest::binary>>, acc) do
+    IO.puts("decoding (#{Integer.to_string(group, 16)},#{Integer.to_string(element, 16)}) [#{vr}]")
+    decode({:explicit, :little}, group, element, vr, rest, acc)
   end
 
   def decode({:implicit, :little}, <<group::little-16, element::little-16, rest::binary>>, acc) do
@@ -61,20 +66,90 @@ defmodule Dicom.DataElements do
     decode({:implicit, :little}, group, element, vr, rest, acc)
   end
 
-  def decode({a, :little}, group, element, "UL", <<_::32, value::little-unsigned-32, rest::binary>>, acc) do
+  def decode({:implicit, :little}, group, element, "UL", <<_::32, value::little-unsigned-32, rest::binary>>, acc) do
     element = %Element{group: group, element: element, vr: "UL", value: value}
-    decode({a, :little}, rest, [element | acc])
+    decode({:implicit, :little}, rest, [element | acc])
   end
 
-  def decode({a, :little}, group, element, "UI", <<length::little-unsigned-32, value::binary-size(length), rest::binary>>, acc) do
+  def decode({:implicit, :little}, group, element, "UI", <<length::little-unsigned-32, value::binary-size(length), rest::binary>>, acc) do
     value = Dicom.Utils.trim(value)
     element = %Element{group: group, element: element, vr: "UI", value: value}
-    decode({a, :little}, rest, [element | acc])
+    decode({:implicit, :little}, rest, [element | acc])
   end
 
-  def decode({a, :little}, group, element, "US", <<_::little-unsigned-32, value::little-unsigned-16, rest::binary>>, acc) do
+  def decode({:implicit, :little}, group, element, "US", <<_::little-unsigned-32, value::little-unsigned-16, rest::binary>>, acc) do
     element = %Element{group: group, element: element, vr: "US", value: value}
-    decode({a, :little}, rest, [element | acc])
+    decode({:implicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "OB", <<_::size(16), length::little-unsigned-32, value::binary-size(length), rest::binary>>, acc) do
+    value = :erlang.binary_to_list(value)
+    element = %Element{group: group, element: element, vr: "OB", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "UI", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    value = Dicom.Utils.trim(value)
+    element = %Element{group: group, element: element, vr: "UI", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "UL", <<_::16, value::little-unsigned-32, rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "UL", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "SH", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    value = Dicom.Utils.trim(value)
+    element = %Element{group: group, element: element, vr: "UI", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "CS", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "CS", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "PN", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "PN", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "LO", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "LO", value: :erlang.binary_to_list(value)}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "IS", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "IS", value: :erlang.binary_to_list(value)}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "US", <<_::size(16), value::unsigned-integer-16, rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "US", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "OW", <<rest::binary>>, acc) do
+    value = decode_ow({:explicit, :little}, rest)
+    element = %Element{group: group, element: element, vr: "OW", value: value}
+    decode({:explicit, :little}, <<>>, [element | acc])
+  end
+
+  def decode_ow({a, :little}, data) do
+    decode_ow({a, :little}, data, [])
+  end
+
+  def decode_ow(_, <<>>, acc) do
+    Enum.reverse(acc)
+  end
+
+  def decode_ow({a, :little}, <<value::little-16, rest::binary>>, acc) do
+    decode_ow({a, :little}, rest, [value | acc])
+  end
+
+  def decode_ow({a, :big}, <<value::big-16, rest::binary>>, acc) do
+    decode_ow({a, :big}, rest, [value | acc])
   end
 end
 

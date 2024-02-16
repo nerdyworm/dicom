@@ -2,10 +2,39 @@ defmodule DicomTest do
   use ExUnit.Case
   doctest Dicom
 
-  test "paring dicom files" do
-    file = parse("test/fixtures/test.dcm")
-    dbg(file)
+  test "parsing the entire thing in memory :(" do
+    data = parse2("test/fixtures/test.dcm")
+    dbg(data)
   end
+
+  def parse2(file_path) do
+    with file <- File.read!(file_path),
+         {:ok, data} <- validate_dicom(file) do
+      {:ok, group_length, rest} = decode_file_meta(data)
+      {:ok, data, rest} = Dicom.Utils.split(rest, group_length)
+
+      header_elements = Dicom.DataElements.decode({:explicit, :little}, data)
+      header_elements = Dicom.DataElements.elements_to_map(header_elements)
+
+      %{{0x0002, 0x010} => tsuid} = header_elements
+
+      strategy = Dicom.TransferSyntax.to_strategy(tsuid)
+      Dicom.DataElements.decode(strategy, rest)
+    else
+      error ->
+        IO.puts("Error: #{inspect(error)}")
+        error
+    end
+  end
+
+  def decode_file_meta(<<0x002::16-little, 0x0000::16-little, _::32, group_length::little-unsigned-32, rest::binary>>) do
+    {:ok, group_length, rest}
+  end
+
+  # test "paring dicom files" do
+  #   file = parse("test/fixtures/test.dcm")
+  #   dbg(file)
+  # end
 
   def parse(file_path) do
     with {:ok, file} <- File.open(file_path, [:binary]),
@@ -16,17 +45,25 @@ defmodule DicomTest do
     end
   end
 
-  defp validate_dicom(file) do
-    file
-    |> IO.binread(132)
-    |> case do
-      <<_preamble::binary-size(128), "DICM">> ->
-        :ok
-
-      _ ->
-        {:error, :not_a_dicom_file}
-    end
+  def validate_dicom(<<_::binary-size(128), "DICM", rest::binary>>) do
+    {:ok, rest}
   end
+
+  def validate_dicom(data) do
+    dbg(data, limit: 131)
+
+    {:error, :not_a_dicom_file}
+  end
+
+  # defp validate_dicom(file) do
+  #   case file do
+  #     <<_preamble::binary-size(128), "DICM">> ->
+  #       :ok
+  #
+  #     _ ->
+  #       {:error, :not_a_dicom_file}
+  #   end
+  # end
 
   def parse_tags(file) do
     IO.puts("parsin")

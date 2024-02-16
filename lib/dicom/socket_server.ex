@@ -95,6 +95,11 @@ defmodule Dicom.SocketServer do
       {0x0, 0x0110} => request_id
     } = Dicom.DataElements.elements_to_map(data)
 
+    data = Dicom.DataElements.elements_to_map(data)
+
+    {:ok, _} = GenServer.call(Dicom.SocketClient, {:cecho, data}, 5000)
+
+    # how to handle fail here, lol
     response = Dicom.CEchoScp.encode(ts, request_uid, request_id)
 
     item = %{
@@ -133,6 +138,14 @@ defmodule Dicom.SocketServer do
 
     # dbg(state)
     # :timer.sleep(5000)
+
+    # lua callbacks
+    # all on instance hooks
+
+    # run(metadata, path, association request)
+    # - update metadata (need dicom writing, ohh thats hard)
+    # - move files to local directories
+    # - storescp to other servers
 
     response =
       encode_c_store_scp(

@@ -7,6 +7,10 @@ defmodule Dicom.TransferSyntax do
   def explicit_little_endian, do: @explicit_little_endian
   def explicit_big_endian, do: @explicit_big_endian
 
+  def to_strategy(@explicit_little_endian), do: {:explicit, :little}
+  def to_strategy(@implicit_little_endian), do: {:implicit, :little}
+  def to_strategy(@explicit_big_endian), do: {:explicit, :big}
+
   def decode_list(data) do
     decode_list(decode(data), [], <<>>)
   end

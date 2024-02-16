@@ -8,8 +8,7 @@ defmodule Dicom.Application do
   @impl true
   def start(_type, _args) do
     children = [
-      # Starts a worker by calling: Dicom.Worker.start_link(arg)
-      # {Dicom.Worker, arg}
+      {Dicom.SocketClient, [uri: "ws://localhost:4000/socket/websocket"]}
     ]
 
     # See https://hexdocs.pm/elixir/Supervisor.html
