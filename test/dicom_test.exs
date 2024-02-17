@@ -3,8 +3,59 @@ defmodule DicomTest do
   doctest Dicom
 
   test "parsing the entire thing in memory :(" do
-    data = parse2("test/fixtures/test.dcm")
-    dbg(data)
+    data = parse2("test/fixtures/ct.dcm")
+    image = List.last(data)
+    create_image_with_windowing(image.value, 50, 75, "/home/ben/Desktop/16.raw")
+  end
+
+  def create_image_with_windowing(data, window_level, window_width, path) do
+    lower_bound = window_level - div(window_width, 2)
+    upper_bound = window_level + div(window_width, 2)
+
+    pixel_data =
+      Enum.reduce(data, <<>>, fn pixel, acc ->
+        intercept = 0
+        slope = 1
+        pixel = pixel * slope + intercept
+
+        pixel =
+          cond do
+            pixel < lower_bound -> 0
+            pixel > upper_bound -> 255
+            true -> scale_pixel(pixel, lower_bound, upper_bound, window_width)
+          end
+
+        acc <> <<pixel::unsigned-integer-8>>
+      end)
+
+    # Create the PGM header
+    header = "P5\n512 512\n255\n"
+
+    # Combine the header and the pixel data
+    pgm_content = header <> pixel_data
+
+    # Write the PGM content to a file
+    File.write(path, pgm_content)
+  end
+
+  defp scale_pixel(pixel, lower_bound, upper_bound, _) do
+    # Ensure scaling is correctly applied
+    normalized_pixel = pixel - lower_bound
+    window_range = upper_bound - lower_bound
+    scale = 255 / window_range
+    round(normalized_pixel * scale)
+  end
+
+  def create_image(data, path) do
+    pixel_data = Enum.reduce(data, <<>>, fn integer, acc -> acc <> <<integer::unsigned-integer-16>> end)
+    # Create the PGM header
+    header = "P5\n512 512\n255\n"
+
+    # Combine the header and the pixel data
+    pgm_content = header <> pixel_data
+
+    # Write the PGM content to a file
+    File.write(path, pgm_content)
   end
 
   def parse2(file_path) do
@@ -31,83 +82,11 @@ defmodule DicomTest do
     {:ok, group_length, rest}
   end
 
-  # test "paring dicom files" do
-  #   file = parse("test/fixtures/test.dcm")
-  #   dbg(file)
-  # end
-
-  def parse(file_path) do
-    with {:ok, file} <- File.open(file_path, [:binary]),
-         :ok <- validate_dicom(file) do
-      parse_tags(file)
-    else
-      error -> IO.puts("Error: #{inspect(error)}")
-    end
-  end
-
   def validate_dicom(<<_::binary-size(128), "DICM", rest::binary>>) do
     {:ok, rest}
   end
 
   def validate_dicom(data) do
-    dbg(data, limit: 131)
-
     {:error, :not_a_dicom_file}
-  end
-
-  # defp validate_dicom(file) do
-  #   case file do
-  #     <<_preamble::binary-size(128), "DICM">> ->
-  #       :ok
-  #
-  #     _ ->
-  #       {:error, :not_a_dicom_file}
-  #   end
-  # end
-
-  def parse_tags(file) do
-    IO.puts("parsin")
-    parse_tags(file, [])
-  end
-
-  # defp parse_tags(<<>>, tags) do
-  #   Enum.reverse(tags)
-  # end
-
-  defp parse_tags(file, tags) do
-    case IO.binread(file, 2 + 2 + 2 + 2) do
-      :eof ->
-        tags
-
-      <<group::little-unsigned-16, element::little-unsigned-16, rest::binary>> ->
-        do_parse(file, tags, group, element, rest)
-    end
-  end
-
-  def do_parse(file, tags, group, element, <<"UL", length::little-unsigned-16>>) do
-    value = IO.binread(file, length)
-    new_tag = %{group: group, element: element, vr: "UL", length: length, value: value}
-    parse_tags(file, [new_tag | tags])
-  end
-
-  def do_parse(file, tags, group, element, <<"OB", _::size(16)>>) do
-    <<length::little-unsigned-32>> = IO.binread(file, 4)
-    value = IO.binread(file, length)
-    value = :erlang.binary_to_list(value)
-    new_tag = %{group: group, element: element, vr: "OB", length: 4, value: value}
-    parse_tags(file, [new_tag | tags])
-  end
-
-  def do_parse(file, tags, group, element, <<"OW", _::size(16)>>) do
-    <<length::little-unsigned-32>> = IO.binread(file, 4)
-    _value = IO.binread(file, length)
-    new_tag = %{group: group, element: element, vr: "OW", length: 4, value: {:binary, length}}
-    parse_tags(file, [new_tag | tags])
-  end
-
-  def do_parse(file, tags, group, element, <<vr::binary-size(2), length::little-unsigned-16>>) do
-    value = IO.binread(file, length)
-    new_tag = %{group: group, element: element, vr: vr, length: length, value: value}
-    parse_tags(file, [new_tag | tags])
   end
 end

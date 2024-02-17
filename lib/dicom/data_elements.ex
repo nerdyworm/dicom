@@ -57,7 +57,6 @@ defmodule Dicom.DataElements do
   end
 
   def decode({:explicit, :little}, <<group::little-16, element::little-16, vr::binary-size(2), rest::binary>>, acc) do
-    IO.puts("decoding (#{Integer.to_string(group, 16)},#{Integer.to_string(element, 16)}) [#{vr}]")
     decode({:explicit, :little}, group, element, vr, rest, acc)
   end
 
@@ -115,6 +114,26 @@ defmodule Dicom.DataElements do
     decode({:explicit, :little}, rest, [element | acc])
   end
 
+  def decode({:explicit, :little}, group, element, "AE", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "AE", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "DA", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "DA", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "TM", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "TM", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
+  def decode({:explicit, :little}, group, element, "DS", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
+    element = %Element{group: group, element: element, vr: "DS", value: value}
+    decode({:explicit, :little}, rest, [element | acc])
+  end
+
   def decode({:explicit, :little}, group, element, "LO", <<length::little-unsigned-16, value::binary-size(length), rest::binary>>, acc) do
     element = %Element{group: group, element: element, vr: "LO", value: :erlang.binary_to_list(value)}
     decode({:explicit, :little}, rest, [element | acc])
@@ -130,6 +149,7 @@ defmodule Dicom.DataElements do
     decode({:explicit, :little}, rest, [element | acc])
   end
 
+  # This needs to pick 8 or 16 bit decoding depending on another tag
   def decode({:explicit, :little}, group, element, "OW", <<rest::binary>>, acc) do
     value = decode_ow({:explicit, :little}, rest)
     element = %Element{group: group, element: element, vr: "OW", value: value}
@@ -144,11 +164,11 @@ defmodule Dicom.DataElements do
     Enum.reverse(acc)
   end
 
-  def decode_ow({a, :little}, <<value::little-16, rest::binary>>, acc) do
+  def decode_ow({a, :little}, <<value::little-signed-16, rest::binary>>, acc) do
     decode_ow({a, :little}, rest, [value | acc])
   end
 
-  def decode_ow({a, :big}, <<value::big-16, rest::binary>>, acc) do
+  def decode_ow({a, :big}, <<value::big-unsigned-16, rest::binary>>, acc) do
     decode_ow({a, :big}, rest, [value | acc])
   end
 end
